@@ -1,0 +1,6 @@
+{
+  "hunt_music": { "category": "master", "sounds": [ { "name": "thaiblockhunt:hunt_music", "stream": true } ] },
+  "tick": { "category": "master", "sounds": [ "thaiblockhunt:tick" ] },
+  "wipe": { "category": "master", "sounds": [ "thaiblockhunt:wipe" ] },
+  "done": { "category": "master", "sounds": [ "thaiblockhunt:done" ] }
+}

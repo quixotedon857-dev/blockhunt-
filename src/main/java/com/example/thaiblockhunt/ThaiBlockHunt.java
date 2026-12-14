@@ -1,6 +1,8 @@
 package com.example.thaiblockhunt;
 
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
@@ -12,6 +14,7 @@ public class ThaiBlockHunt {
     public ThaiBlockHunt() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, HuntConfig.SPEC);
         Net.register();
+        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> ClientHooks::registerConfigScreen);
         MinecraftForge.EVENT_BUS.register(HuntManager.class);
     }
 }

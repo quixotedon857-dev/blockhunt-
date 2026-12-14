@@ -16,6 +16,12 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.Font;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
+import net.minecraftforge.client.ConfigScreenHandler;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.fml.ModLoadingContext;
+import org.lwjgl.glfw.GLFW;
 
 @OnlyIn(Dist.CLIENT)
 @Mod.EventBusSubscriber(modid = ThaiBlockHunt.MODID, value = Dist.CLIENT)
@@ -23,6 +29,14 @@ public final class ClientHooks {
     static int phase, ticksLeft, totalTicks = 1;
     static String letter = "";
     private static LoopSound loop;
+    static final KeyMapping KEY = new KeyMapping("key.thaiblockhunt.settings",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.thaiblockhunt");
+
+    /** เรียกจาก constructor ของม็อด: ปุ่ม Config ในหน้ารายชื่อม็อด */
+    public static void registerConfigScreen() {
+        ModLoadingContext.get().registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
+                () -> new ConfigScreenHandler.ConfigScreenFactory((mc, parent) -> new HuntConfigScreen(parent)));
+    }
 
     static void onPacket(PhasePacket p) {
         stopLoop();
@@ -34,8 +48,12 @@ public final class ClientHooks {
                 mc.getSoundManager().play(loop);
             } catch (Exception ignored) {}
         }
-        if (phase == 5) mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.PLAYER_LEVELUP, 1.0f));
-        if (phase == 2) mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.ENDER_DRAGON_GROWL, 1.0f));
+        if (phase == 5) mc.getSoundManager().play(ui("done", 1.0f));
+        if (phase == 2) mc.getSoundManager().play(ui("wipe", 1.0f));
+    }
+
+    private static SimpleSoundInstance ui(String name, float pitch) {
+        return SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(new ResourceLocation(ThaiBlockHunt.MODID, name)), pitch);
     }
 
     private static void stopLoop() {
@@ -44,17 +62,25 @@ public final class ClientHooks {
 
     @SubscribeEvent
     public static void tick(TickEvent.ClientTickEvent e) {
-        if (e.phase != TickEvent.Phase.END || phase == 0) return;
+        if (e.phase != TickEvent.Phase.END) return;
+        Minecraft mcx = Minecraft.getInstance();
+        while (KEY.consumeClick()) {
+            if (mcx.screen == null) mcx.setScreen(new HuntConfigScreen(null));
+        }
+        if (phase == 0) return;
         if (ticksLeft > 0) ticksLeft--;
         if (phase == 1 && ticksLeft > 0 && ticksLeft <= 100 && ticksLeft % 20 == 0) {
             float pitch = 1.0f + (100 - ticksLeft) / 100f;
-            Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, pitch));
+            Minecraft.getInstance().getSoundManager().play(ui("tick", pitch));
         }
         if (phase == 5 && ticksLeft == 0) phase = 0;
     }
 
     @Mod.EventBusSubscriber(modid = ThaiBlockHunt.MODID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
     public static final class Overlay {
+        @SubscribeEvent
+        public static void keys(RegisterKeyMappingsEvent e) { e.register(KEY); }
+
         @SubscribeEvent
         public static void register(RegisterGuiOverlaysEvent e) {
             e.registerAboveAll("hunt", (gui, g, pt, w, h) -> render(g, w));
