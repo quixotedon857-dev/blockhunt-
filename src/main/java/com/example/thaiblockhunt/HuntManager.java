@@ -1,6 +1,7 @@
 package com.example.thaiblockhunt;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -18,6 +19,9 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.player.FillBucketEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
@@ -37,9 +41,26 @@ public final class HuntManager {
     private static MinecraftServer server;
     private static final List<ChunkSnapshot> snaps = new ArrayList<>();
     private static final ArrayDeque<Pend> pending = new ArrayDeque<>();
-    /** บล็อกที่ผู้เล่นวางช่วง SEARCH (แยกตามมิติ) */
+    /** Blocks players placed during SEARCH (per dimension) - these survive the wipe. */
     private static final Map<ResourceLocation, Set<Long>> placed = new HashMap<>();
 
+    /** Chunks are being (or about to be) changed: building/breaking/containers are locked. */
+    private static boolean locked() {
+        return phase == Phase.PREPARE || phase == Phase.WIPING || phase == Phase.HOLD || phase == Phase.RESTORING;
+    }
+
+    // ---------------------------------------------------------------- owner check
+    /** Owner = host of a singleplayer/LAN world, or a level-4 operator on a dedicated server. */
+    public static boolean isOwner(ServerPlayer p) {
+        return p.hasPermissions(4) || (server != null && server.isSingleplayerOwner(p.getGameProfile()));
+    }
+
+    private static boolean isOwner(CommandSourceStack s) {
+        if (s.hasPermission(4)) return true;
+        return s.getEntity() instanceof ServerPlayer sp && isOwner(sp);
+    }
+
+    // ---------------------------------------------------------------- lifecycle
     @SubscribeEvent
     public static void started(ServerStartedEvent e) {
         server = e.getServer();
@@ -50,12 +71,12 @@ public final class HuntManager {
 
     @SubscribeEvent
     public static void stopping(ServerStoppingEvent e) {
-        finishNow(); // กันโลกค้างสภาพโล่งตอนปิดเซิร์ฟ/ออกจากเกม
+        finishNow(); // never leave the world wiped when the server/game closes
     }
 
     @SubscribeEvent
     public static void commands(RegisterCommandsEvent e) {
-        e.getDispatcher().register(Commands.literal("thaihunt").requires(s -> s.hasPermission(2))
+        e.getDispatcher().register(Commands.literal("thaihunt").requires(HuntManager::isOwner)
                 .then(Commands.literal("start")
                         .executes(c -> { start(null); return 1; })
                         .then(Commands.argument("letter", StringArgumentType.word())
@@ -63,14 +84,49 @@ public final class HuntManager {
                 .then(Commands.literal("stop").executes(c -> { stop(); return 1; })));
     }
 
-    /** ผู้เล่นวางบล็อกระหว่างช่วงหา -> บล็อกนั้นรอดจากการลบ */
+    /** Players who join mid-event get the current HUD/music state. */
     @SubscribeEvent
-    public static void onPlace(BlockEvent.EntityPlaceEvent e) {
-        if ((phase != Phase.SEARCH && phase != Phase.PREPARE) || !HuntConfig.PROTECT_PLACED.get()) return;
-        if (!(e.getEntity() instanceof ServerPlayer) || !(e.getLevel() instanceof ServerLevel lv)) return;
-        placed.computeIfAbsent(lv.dimension().location(), k -> new HashSet<>()).add(e.getPos().asLong());
+    public static void login(PlayerEvent.PlayerLoggedInEvent e) {
+        if (!(e.getEntity() instanceof ServerPlayer sp)) return;
+        int ph, ticks = 20; String snd = "";
+        if (phase == Phase.SEARCH) { ph = 1; ticks = timer; snd = HuntConfig.MUSIC.get(); }
+        else if (phase == Phase.PREPARE || phase == Phase.WIPING) ph = 2;
+        else if (phase == Phase.HOLD) { ph = 3; ticks = timer; }
+        else if (phase == Phase.RESTORING) { ph = 4; ticks = Math.max(1, (maxH - progress) / Math.max(1, perTick)); }
+        else return;
+        Net.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sp),
+                new PhasePacket(ph, letter, ticks, snd, HuntConfig.VOLUME.get().floatValue()));
     }
 
+    // ---------------------------------------------------------------- anti-cheat / placement rules
+    @SubscribeEvent
+    public static void onPlace(BlockEvent.EntityPlaceEvent e) {
+        if (!(e.getEntity() instanceof ServerPlayer sp) || !(e.getLevel() instanceof ServerLevel lv)) return;
+        if (locked()) { e.setCanceled(true); deny(sp); return; }
+        if (phase == Phase.SEARCH && HuntConfig.PROTECT_PLACED.get())
+            placed.computeIfAbsent(lv.dimension().location(), k -> new HashSet<>()).add(e.getPos().asLong());
+    }
+
+    @SubscribeEvent
+    public static void onBreak(BlockEvent.BreakEvent e) {
+        if (locked() && e.getPlayer() instanceof ServerPlayer sp) { e.setCanceled(true); deny(sp); }
+    }
+
+    @SubscribeEvent
+    public static void onUse(PlayerInteractEvent.RightClickBlock e) {
+        if (locked() && e.getEntity() instanceof ServerPlayer sp) { e.setCanceled(true); deny(sp); }
+    }
+
+    @SubscribeEvent
+    public static void onBucket(FillBucketEvent e) {
+        if (locked() && e.getEntity() instanceof ServerPlayer sp) { e.setCanceled(true); deny(sp); }
+    }
+
+    private static void deny(ServerPlayer sp) {
+        sp.displayClientMessage(Component.literal("§cYou can't build, break or open things while chunks are vanishing!"), true);
+    }
+
+    // ---------------------------------------------------------------- state machine
     private static void schedule() {
         double mn = HuntConfig.MIN_INTERVAL_MIN.get();
         double mx = Math.max(mn, HuntConfig.MAX_INTERVAL_MIN.get());
@@ -84,9 +140,9 @@ public final class HuntManager {
         phase = Phase.SEARCH;
         timer = HuntConfig.FIND_SECONDS.get() * 20;
         send(1, timer, HuntConfig.MUSIC.get());
-        say("§e[Thai Block Hunt] ยืนบนบล็อกที่ขึ้นต้นด้วย §c" + letter + "§e ให้ทัน! (" + HuntConfig.FIND_SECONDS.get() + " วินาที)");
+        say("§e[Thai Block Hunt] Stand on a block whose Thai name starts with §c" + letter + "§e! (" + HuntConfig.FIND_SECONDS.get() + " s)");
         if (HuntConfig.PROTECT_PLACED.get())
-            say("§7ทริก: วางบล็อกอะไรก็ได้ระหว่างนี้ บล็อกที่วางจะไม่ถูกลบ");
+            say("§7Tip: any block you place now will survive the wipe. Hover over a block in your inventory to see its Thai name.");
     }
 
     static void stop() {
@@ -106,7 +162,7 @@ public final class HuntManager {
             }
             case SEARCH -> { if (--timer <= 0) beginPrepare(); }
             case PREPARE -> {
-                // ถ่ายสแนปช็อตทีละส่วนต่อ tick กันเซิร์ฟค้างตอนรัศมีใหญ่
+                // Snapshot a few chunks per tick so big radii don't freeze the server.
                 for (int i = 0; i < 12 && !pending.isEmpty(); i++) {
                     Pend p = pending.poll();
                     LevelChunk c = p.lv().getChunkSource().getChunkNow(p.cp().x, p.cp().z);
@@ -154,7 +210,7 @@ public final class HuntManager {
                     if (seen.add(lv.dimension().location() + ":" + (cp.x + dx) + "," + (cp.z + dz)))
                         pending.add(new Pend(lv, new ChunkPos(cp.x + dx, cp.z + dz)));
         }
-        phase = Phase.PREPARE;
+        phase = Phase.PREPARE; // building is locked from here on
     }
 
     private static void startWipe() {
@@ -166,10 +222,10 @@ public final class HuntManager {
         progress = 0;
         phase = Phase.WIPING;
         send(2, ticks, "");
-        say("§c[Thai Block Hunt] หมดเวลา! ชังก์กำลังหายไป...");
+        say("§c[Thai Block Hunt] Time's up! The chunks are vanishing...");
     }
 
-    /** ประตู/พืชสูง/เตียงที่วางไว้ มีสองช่อง ต้องกันทั้งคู่ */
+    /** Doors, tall plants and beds occupy two blocks - protect both halves. */
     private static void expandProtection() {
         for (Map.Entry<ResourceLocation, Set<Long>> en : placed.entrySet()) {
             ServerLevel lv = server.getLevel(ResourceKey.create(Registries.DIMENSION, en.getKey()));
@@ -199,11 +255,11 @@ public final class HuntManager {
         snaps.clear(); placed.clear();
         phase = Phase.IDLE;
         send(5, 100, "");
-        say("§a[Thai Block Hunt] คืนสภาพชังก์เรียบร้อยแล้ว!");
+        say("§a[Thai Block Hunt] Chunks restored!");
         schedule();
     }
 
-    /** คืนสภาพทันที (ใช้ตอน /thaihunt stop หรือปิดเซิร์ฟ) */
+    /** Restore immediately (used by /thaihunt stop and on shutdown). */
     static void finishNow() {
         if (snaps.isEmpty() && pending.isEmpty() && phase == Phase.IDLE) return;
         for (ChunkSnapshot s : snaps) s.restoreAll();

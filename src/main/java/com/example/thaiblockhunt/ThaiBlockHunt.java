@@ -13,6 +13,7 @@ public class ThaiBlockHunt {
 
     public ThaiBlockHunt() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, HuntConfig.SPEC);
+        ThaiNames.ensureLoaded(); // creates config/thaiblockhunt_overrides.json on first launch
         Net.register();
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> ClientHooks::registerConfigScreen);
         MinecraftForge.EVENT_BUS.register(HuntManager.class);

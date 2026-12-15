@@ -1,28 +1,38 @@
 # Thai Block Hunt (Forge 1.20.1)
 
-ม็อด Minecraft Forge 1.20.1 — สุ่มพยัญชนะไทยกลางจอ ผู้เล่นต้องหาบล็อกที่ชื่อภาษาไทยขึ้นต้นด้วยตัวอักษรนั้นให้ทัน
-หมดเวลา ชังก์จะถูกลบจากบนลงล่าง แล้วคืนสภาพให้เหมือนเดิม (รวมของในหีบ)
+A random **Thai consonant** appears. Stand on a block whose **Thai name starts with that letter** - everything else in the
+chunks around you vanishes top-to-bottom, then comes back exactly as it was (containers included).
+Works in singleplayer, LAN and on dedicated servers (install on the server **and** every client).
 
-## ฟีเจอร์
-- สุ่มพยัญชนะไทยทุก ๆ 4–6 นาที (ปรับได้)
-- UI นับถอยหลัง + เพลงวนซ้ำ + เสียงติ๊กช่วง 5 วินาทีสุดท้าย
-- ตั้งเวลาได้ทุกขั้นตอน: หา / ลบ / รอ / คืนสภาพ
-- คืนสภาพบล็อกและ block entity ทั้งชังก์
+ม็อด Minecraft Forge 1.20.1 — สุ่มพยัญชนะไทย ยืนบนบล็อกที่ชื่อภาษาไทยขึ้นต้นด้วยตัวอักษรนั้น ไม่งั้นชังก์จะหาย แล้วคืนสภาพให้
 
-## ติดตั้ง
-ดาวน์โหลด `.jar` จาก Releases หรือ Actions แล้วใส่โฟลเดอร์ `mods` (ทั้งเซิร์ฟเวอร์และไคลเอนต์)
+## Features
+- Thai names for **every vanilla block**, generated from a Thai word list (e.g. `red_nether_bricks` → อิฐเนเธอร์สีแดง).
+  Hover any block item to see its Thai name and first letter; matching blocks show **SAFE** during the hunt.
+- Random event interval, configurable find / wipe / hold / restore times, chunk radius 0–8 (up to 17×17).
+- Blocks you place during the search phase survive the wipe.
+- Anti-cheat: while chunks are vanishing (wipe, hold, restore) nobody can place, break, open containers or use buckets.
+- Original music and sound effects (synthesized for this mod - nothing from Minecraft).
+- English UI; only the hunted Thai letter / names are Thai.
+- Late joiners get the HUD and music; chunks are restored automatically if the server stops mid-event.
 
-## Config
-`config/thaiblockhunt-common.toml` — เวลาต่าง ๆ, chunkRadius, keepBedrock, musicSound, musicVolume
-`config/thaiblockhunt_names.json` — รายชื่อบล็อกภาษาไทย (`"minecraft:stone": "หิน"`) เพิ่มเองได้
+## Settings & permissions
+Press **K** in a world to open settings. Settings live on the server and **only the owner can change them**:
+- singleplayer / LAN: the host
+- dedicated server: operators with permission level 4 (default for `/op`)
 
-## คำสั่ง (OP)
-- `/thaihunt start [ตัวอักษร]`
-- `/thaihunt stop`
+Commands (owner only): `/thaihunt start [letter]`, `/thaihunt stop`
+
+## Custom Thai names
+`config/thaiblockhunt_overrides.json` - override or add any block (also modded blocks):
+```json
+{ "minecraft:stone": "หิน", "examplemod:ruby_block": "ทับทิม" }
+```
 
 ## Build
-JDK 17 แล้วรัน `gradle build` (Gradle 8.1.1) ได้ jar ใน `build/libs`
+JDK 17 + `gradle build` (Gradle 8.1.1) → `build/libs`. GitHub Actions builds it automatically.
 
-## หมายเหตุ
-- ถ้าเกมแครชระหว่างอีเวนต์ ชังก์ที่ถูกลบจะหายถาวร ควรสำรองโลกไว้
+## Notes
+- If the game crashes mid-event, the wiped chunks are lost. Back up your world.
+- The Thai names are this mod's own translations and may differ slightly from Minecraft's Thai language pack.
 - License: MIT
