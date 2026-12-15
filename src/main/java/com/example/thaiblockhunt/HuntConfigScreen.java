@@ -43,9 +43,7 @@ public class HuntConfigScreen extends Screen {
                 .create(rx, y, w, h, Component.literal("Keep bedrock"), (b, v) -> d.keepBedrock = v));
         y += gap;
 
-        addRenderableWidget(CycleButton.onOffBuilder(d.protectPlaced)
-                .create(lx, y, w, h, Component.literal("Placed blocks survive"), (b, v) -> d.protectPlaced = v));
-        addRenderableWidget(new Slider(rx, y, w, h, v -> "Tick budget: " + fmt(v) + " ms", 5, 100, 5,
+        addRenderableWidget(new Slider(lx, y, w * 2 + 10, h, v -> "Tick budget (lower = less lag, slower wipe): " + fmt(v) + " ms", 5, 100, 5,
                 d.maxMs, v -> d.maxMs = v.intValue()));
         y += gap;
 

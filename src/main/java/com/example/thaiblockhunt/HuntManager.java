@@ -41,8 +41,6 @@ public final class HuntManager {
     private static MinecraftServer server;
     private static final List<ChunkSnapshot> snaps = new ArrayList<>();
     private static final ArrayDeque<Pend> pending = new ArrayDeque<>();
-    /** Blocks players placed during SEARCH (per dimension) - these survive the wipe. */
-    private static final Map<ResourceLocation, Set<Long>> placed = new HashMap<>();
 
     /** Chunks are being (or about to be) changed: building/breaking/containers are locked. */
     private static boolean locked() {
@@ -65,7 +63,7 @@ public final class HuntManager {
     public static void started(ServerStartedEvent e) {
         server = e.getServer();
         phase = Phase.IDLE;
-        snaps.clear(); pending.clear(); placed.clear();
+        snaps.clear(); pending.clear();
         schedule();
     }
 
@@ -101,10 +99,7 @@ public final class HuntManager {
     // ---------------------------------------------------------------- anti-cheat / placement rules
     @SubscribeEvent
     public static void onPlace(BlockEvent.EntityPlaceEvent e) {
-        if (!(e.getEntity() instanceof ServerPlayer sp) || !(e.getLevel() instanceof ServerLevel lv)) return;
-        if (locked()) { e.setCanceled(true); deny(sp); return; }
-        if (phase == Phase.SEARCH && HuntConfig.PROTECT_PLACED.get())
-            placed.computeIfAbsent(lv.dimension().location(), k -> new HashSet<>()).add(e.getPos().asLong());
+        if (e.getEntity() instanceof ServerPlayer sp && locked()) { e.setCanceled(true); deny(sp); }
     }
 
     @SubscribeEvent
@@ -136,18 +131,16 @@ public final class HuntManager {
     static void start(String forced) {
         if (server == null || phase != Phase.IDLE || server.getPlayerList().getPlayers().isEmpty()) return;
         letter = (forced != null && forced.length() == 1) ? forced : ThaiNames.randomLetter(RND);
-        placed.clear();
         phase = Phase.SEARCH;
         timer = HuntConfig.FIND_SECONDS.get() * 20;
         send(1, timer, HuntConfig.MUSIC.get());
         say("§e[Thai Block Hunt] Stand on a block whose Thai name starts with §c" + letter + "§e! (" + HuntConfig.FIND_SECONDS.get() + " s)");
-        if (HuntConfig.PROTECT_PLACED.get())
-            say("§7Tip: any block you place now will survive the wipe. Hover over a block in your inventory to see its Thai name.");
+        say("§7Tip: hover over a block in your inventory to see its Thai name.");
     }
 
     static void stop() {
         if (phase == Phase.SEARCH || phase == Phase.PREPARE) {
-            snaps.clear(); pending.clear(); placed.clear();
+            snaps.clear(); pending.clear();
             phase = Phase.IDLE; send(0, 0, ""); schedule();
         } else finishNow();
     }
@@ -166,8 +159,7 @@ public final class HuntManager {
                 for (int i = 0; i < 12 && !pending.isEmpty(); i++) {
                     Pend p = pending.poll();
                     LevelChunk c = p.lv().getChunkSource().getChunkNow(p.cp().x, p.cp().z);
-                    if (c != null) snaps.add(new ChunkSnapshot(p.lv(), c,
-                            placed.computeIfAbsent(p.lv().dimension().location(), k -> new HashSet<>())));
+                    if (c != null) snaps.add(new ChunkSnapshot(p.lv(), c));
                 }
                 if (pending.isEmpty()) startWipe();
             }
@@ -214,8 +206,7 @@ public final class HuntManager {
     }
 
     private static void startWipe() {
-        if (snaps.isEmpty()) { phase = Phase.IDLE; placed.clear(); send(0, 0, ""); schedule(); return; }
-        expandProtection();
+        if (snaps.isEmpty()) { phase = Phase.IDLE; send(0, 0, ""); schedule(); return; }
         maxH = snaps.stream().mapToInt(ChunkSnapshot::height).max().orElse(384);
         int ticks = HuntConfig.WIPE_SECONDS.get() * 20;
         perTick = Math.max(1, (int) Math.ceil(maxH / (double) ticks));
@@ -223,24 +214,6 @@ public final class HuntManager {
         phase = Phase.WIPING;
         send(2, ticks, "");
         say("§c[Thai Block Hunt] Time's up! The chunks are vanishing...");
-    }
-
-    /** Doors, tall plants and beds occupy two blocks - protect both halves. */
-    private static void expandProtection() {
-        for (Map.Entry<ResourceLocation, Set<Long>> en : placed.entrySet()) {
-            ServerLevel lv = server.getLevel(ResourceKey.create(Registries.DIMENSION, en.getKey()));
-            if (lv == null) continue;
-            List<Long> add = new ArrayList<>();
-            for (long l : en.getValue()) {
-                BlockPos p = BlockPos.of(l);
-                BlockState st = lv.getBlockState(p);
-                if (st.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF))
-                    add.add((st.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.LOWER ? p.above() : p.below()).asLong());
-                if (st.getBlock() instanceof BedBlock)
-                    add.add(p.relative(BedBlock.getConnectedDirection(st)).asLong());
-            }
-            en.getValue().addAll(add);
-        }
     }
 
     private static void beginRestore() {
@@ -252,7 +225,7 @@ public final class HuntManager {
     }
 
     private static void done() {
-        snaps.clear(); placed.clear();
+        snaps.clear();
         phase = Phase.IDLE;
         send(5, 100, "");
         say("§a[Thai Block Hunt] Chunks restored!");
@@ -263,7 +236,7 @@ public final class HuntManager {
     static void finishNow() {
         if (snaps.isEmpty() && pending.isEmpty() && phase == Phase.IDLE) return;
         for (ChunkSnapshot s : snaps) s.restoreAll();
-        snaps.clear(); pending.clear(); placed.clear();
+        snaps.clear(); pending.clear();
         phase = Phase.IDLE;
         try { send(0, 0, ""); } catch (Exception ignored) {}
         schedule();

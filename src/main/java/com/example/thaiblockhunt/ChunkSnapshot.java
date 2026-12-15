@@ -13,7 +13,6 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 
 /** เก็บสถานะบล็อก + block entity ทั้งชังก์ไว้ในหน่วยความจำ เพื่อคืนสภาพ (ข้าม section ที่เป็นอากาศล้วน) */
 final class ChunkSnapshot {
@@ -23,11 +22,9 @@ final class ChunkSnapshot {
     final int minX, minZ, minY, maxY;
     final BlockState[][] secs;
     final Map<Long, CompoundTag> tiles = new HashMap<>();
-    final Set<Long> prot; // ตำแหน่งที่ห้ามแตะ (บล็อกที่ผู้เล่นวางช่วงหา)
 
-    ChunkSnapshot(ServerLevel level, LevelChunk chunk, Set<Long> prot) {
+    ChunkSnapshot(ServerLevel level, LevelChunk chunk) {
         this.level = level;
-        this.prot = prot;
         ChunkPos cp = chunk.getPos();
         this.minX = cp.getMinBlockX();
         this.minZ = cp.getMinBlockZ();
@@ -53,9 +50,7 @@ final class ChunkSnapshot {
 
     int height() { return maxY - minY; }
 
-    private boolean isProt(BlockPos p) { return !prot.isEmpty() && prot.contains(p.asLong()); }
-
-    /** ลบหนึ่งเลเยอร์ (นับจากบนสุดลงมา) ยกเว้นบล็อกที่ขึ้นต้นด้วยตัวอักษร และบล็อกที่ผู้เล่นวางไว้ */
+    /** ลบหนึ่งเลเยอร์ (นับจากบนสุดลงมา) ยกเว้นบล็อกที่ขึ้นต้นด้วยตัวอักษร (บล็อกที่ผู้เล่นวางก็โดนเหมือนกัน) */
     void wipeLayer(int fromTop, String letter, boolean keepBedrock) {
         int rel = height() - 1 - fromTop;
         if (rel < 0) return;
@@ -70,7 +65,6 @@ final class ChunkSnapshot {
                 if (keepBedrock && st.is(Blocks.BEDROCK)) continue;
                 if (ThaiNames.isSafe(st.getBlock(), letter)) continue;
                 m.set(minX + x, y, minZ + z);
-                if (isProt(m)) continue;
                 if (!level.getBlockState(m).isAir()) {
                     level.removeBlockEntity(m); // กันของในหีบดรอป
                     level.setBlock(m, AIR, FLAGS);
@@ -88,7 +82,6 @@ final class ChunkSnapshot {
             for (int x = 0; x < 16; x++) {
                 BlockState want = a == null ? AIR : a[((up & 15) << 8) | (z << 4) | x];
                 m.set(minX + x, y, minZ + z);
-                if (isProt(m)) continue;
                 BlockState cur = level.getBlockState(m);
                 if (cur == want) continue;
                 level.removeBlockEntity(m);

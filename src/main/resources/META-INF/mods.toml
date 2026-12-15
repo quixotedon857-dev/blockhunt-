@@ -3,7 +3,7 @@ loaderVersion="[47,)"
 license="MIT"
 [[mods]]
 modId="thaiblockhunt"
-version="1.1.0"
+version="1.1.1"
 displayName="Thai Block Hunt"
 description='''Random Thai letter. Stand on a block whose Thai name starts with it, or the chunk vanishes - then comes back. Install on server and clients.'''
 [[dependencies.thaiblockhunt]]
